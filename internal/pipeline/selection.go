@@ -268,26 +268,70 @@ func (s *CandidateSelector) llmPairwiseVoting(ctx context.Context, question stri
 		pairSchemas[ps.j][ps.i] = ps.schema
 	}
 
-	scores := make([]int, len(candidates))
+	// Phase 2: Run all pairwise LLM comparisons in parallel.
+	type pairResult struct {
+		i     int
+		j     int
+		winI  bool // true if candidate i wins over j
+		winJ  bool // true if candidate j wins over i
+	}
+
+	pairResultsCh := make(chan pairResult, len(candidates)*(len(candidates)-1))
+	var pairWg sync.WaitGroup
+
 	for i := 0; i < len(candidates); i++ {
 		for j := i + 1; j < len(candidates); j++ {
-			// Skip LLM call if execution results are identical — treat as a draw.
-			if executionMatch(candidates[i].ExecResult, candidates[j].ExecResult) {
-				continue
-			}
+			pairWg.Add(1)
+			go func(a, b int) {
+				defer pairWg.Done()
 
-			pairSchemaText := pairSchemas[i][j]
+				// Skip LLM call if execution results are identical — treat as a draw.
+				if executionMatch(candidates[a].ExecResult, candidates[b].ExecResult) {
+					return
+				}
 
-			w1, err := s.comparePairFiltered(ctx, question, candidates[i], candidates[j], "A", "B", pairSchemaText)
-			if err == nil && w1 == "A" {
-				scores[i]++
-			}
-			w2, err := s.comparePairFiltered(ctx, question, candidates[j], candidates[i], "A", "B", pairSchemaText)
-			if err == nil && w2 == "A" {
-				scores[j]++
-			}
+				pairSchemaText := pairSchemas[a][b]
+
+				// Bidirectional comparison: A vs B and B vs A
+				var winI, winJ bool
+				w1, err := s.comparePairFiltered(ctx, question, candidates[a], candidates[b], "A", "B", pairSchemaText)
+				if err == nil && w1 == "A" {
+					winI = true
+				}
+				w2, err := s.comparePairFiltered(ctx, question, candidates[b], candidates[a], "A", "B", pairSchemaText)
+				if err == nil && w2 == "A" {
+					winJ = true
+				}
+
+				pairResultsCh <- pairResult{i: a, j: b, winI: winI, winJ: winJ}
+			}(i, j)
 		}
 	}
+
+	go func() {
+		pairWg.Wait()
+		close(pairResultsCh)
+	}()
+
+	// Aggregate scores from all pairwise results.
+	scores := make([]int, len(candidates))
+	resultCount := 0
+	for pr := range pairResultsCh {
+		resultCount++
+		if pr.winI {
+			scores[pr.i]++
+		}
+		if pr.winJ {
+			scores[pr.j]++
+		}
+	}
+
+	// Edge case: if all pairs had identical execution results, no LLM calls were made.
+	// All scores remain 0, so we fall back to picking candidate 0.
+	if resultCount == 0 {
+		return 0, nil
+	}
+
 	best := 0
 	for i := 1; i < len(scores); i++ {
 		if scores[i] > scores[best] {
@@ -548,7 +592,6 @@ func ExtractTablesFromSQL(sql string) []string {
 
 	// Match FROM and JOIN clauses: "FROM table_name" and "JOIN table_name"
 	// Also matches "FROM table_name AS alias" and "JOIN table_name AS alias"
-	fromPat := regexp.MustCompile(`(?i)\b(?:FROM|JOIN)\s+(?:` + identifierPat + `(?:\s+(?:AS\s+)?` + identifierPat + `)?)`)
 	for _, match := range fromPat.FindAllString(sql, -1) {
 		parts := strings.Fields(match)
 		if len(parts) >= 2 {
@@ -561,7 +604,6 @@ func ExtractTablesFromSQL(sql string) []string {
 	}
 
 	// Match subqueries in FROM clause: "(SELECT ... FROM table_name ...)"
-	subqPat := regexp.MustCompile(`(?i)\(SELECT\b.*?\bFROM\s+(` + identifierPat + `)`)
 	for _, match := range subqPat.FindAllString(sql, -1) {
 		for _, name := range extractIdentifiersAfterKeyword(match, "FROM") {
 			if name != "" && !seen[name] {
@@ -573,6 +615,12 @@ func ExtractTablesFromSQL(sql string) []string {
 
 	return tables
 }
+
+// Package-level compiled regex for ExtractTablesFromSQL.
+var (
+	fromPat = regexp.MustCompile(`(?i)\b(?:FROM|JOIN)\s+(?:` + identifierPat + `(?:\s+(?:AS\s+)?` + identifierPat + `)?)`)
+	subqPat = regexp.MustCompile(`(?i)\(SELECT\b.*?\bFROM\s+(` + identifierPat + `)`)
+)
 
 var identifierPat = `[a-zA-Z_][a-zA-Z0-9_]*|"[^"]+"|'[^']+'`
 

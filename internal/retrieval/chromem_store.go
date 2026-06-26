@@ -236,9 +236,18 @@ func (s *ChromemStore) Save(path string) error {
 	return nil
 }
 
-// LoadChromemStore loads a pre-built chromem store from a directory.
-func LoadChromemStore(dir string) (*ChromemStore, error) {
-	return LoadChromemStoreFile(dir + "/chromem.index")
+// LoadChromemStore loads a pre-built chromem store.
+// If path is a directory, it appends "/chromem.index".
+// If path is a file, it loads that file directly.
+func LoadChromemStore(path string) (*ChromemStore, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, fmt.Errorf("stat path: %w", err)
+	}
+	if info.IsDir() {
+		return LoadChromemStoreFile(path + "/chromem.index")
+	}
+	return LoadChromemStoreFile(path)
 }
 
 // LoadChromemStoreFile loads a pre-built chromem store from an explicit file path.

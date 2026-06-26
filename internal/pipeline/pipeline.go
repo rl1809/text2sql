@@ -388,6 +388,12 @@ func (p *Pipeline) runCandidateGeneration(
 		linkResults[p.cfg.SchemaLinkCandidates[idx].Format] = lr
 	}
 
+	// Respect NumCandidates config: limit the number of candidate configs to generate.
+	numCandidates := len(p.cfg.CandidateConfigs)
+	if p.cfg.SelectorConfig.NumCandidates > 0 && p.cfg.SelectorConfig.NumCandidates < numCandidates {
+		numCandidates = p.cfg.SelectorConfig.NumCandidates
+	}
+
 	linkCfgByFormat := make(map[representation.Format]SchemaLinkConfig, len(p.cfg.SchemaLinkCandidates))
 	for _, lc := range p.cfg.SchemaLinkCandidates {
 		linkCfgByFormat[lc.Format] = lc
@@ -419,11 +425,11 @@ func (p *Pipeline) runCandidateGeneration(
 		err  error
 	}
 
-	resultCh := make(chan candidateResult, len(p.cfg.CandidateConfigs))
+	resultCh := make(chan candidateResult, numCandidates)
 	var wg sync.WaitGroup
 
-	wg.Add(len(p.cfg.CandidateConfigs))
-	for i, c := range p.cfg.CandidateConfigs {
+	wg.Add(numCandidates)
+	for i, c := range p.cfg.CandidateConfigs[:numCandidates] {
 		go func(idx int, cfg CandidateConfig) {
 			defer wg.Done()
 

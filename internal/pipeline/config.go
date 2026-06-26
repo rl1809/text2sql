@@ -172,7 +172,13 @@ const (
 type SelectorConfig struct {
 	MaxPairwiseResultRows  int
 	MaxPairwiseResultChars int
+	// ForceLLMSelectWhenVotes forces LLM selection when there are fewer than this
+	// many winning candidates after execution-based voting. 0 means always use execution.
 	ForceLLMSelectWhenVotes int
+	// NumCandidates is the number of schema/filter combos to use for candidate generation.
+	// Lower values reduce cost at the expense of diversity. Valid range: 1-5.
+	// If 0, defaults to 3.
+	NumCandidates int
 }
 
 // DefaultConfig returns a configuration matching the paper's setup (Table 4, Appendix B),
@@ -203,6 +209,7 @@ func DefaultConfig(llmClient llm.Client) Config {
 		SelectorConfig: SelectorConfig{
 			MaxPairwiseResultRows:  10,
 			MaxPairwiseResultChars: 5000,
+			NumCandidates:          3,
 		},
 	}
 }
