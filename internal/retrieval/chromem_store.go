@@ -165,16 +165,18 @@ const DefaultIndexPath = "fewshot_data/chromem.index"
 // DefaultIndexDir is the default directory for chromem indexes.
 const DefaultIndexDir = "fewshot_data"
 
-// IndexPathForType returns the index path for the given embedding type.
+// IndexPathForType returns the absolute path to the chromem index for the given embedding type.
 func IndexPathForType(embeddingType string) string {
+	var rel string
 	switch embeddingType {
 	case "local":
-		return DefaultIndexDir + "/chromem_local.index"
+		rel = DefaultIndexDir + "/chromem_local.index"
 	case "gemini", "":
-		return DefaultIndexDir + "/chromem_gemini.index"
+		rel = DefaultIndexDir + "/chromem_gemini.index"
 	default:
-		return DefaultIndexDir + "/chromem_gemini.index"
+		rel = DefaultIndexDir + "/chromem_gemini.index"
 	}
+	return ResolveModulePath(rel)
 }
 
 // Save persists the store to a single file.

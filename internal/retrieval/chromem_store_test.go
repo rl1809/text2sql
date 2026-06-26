@@ -175,10 +175,10 @@ func testLocalIndexPath() string {
 
 // TestChromemStoreQueryWithLog queries the chromem index and logs results.
 // This is an integration test that requires:
-//   - TEXT2SQL_EMBEDDING_TYPE=local and TEXT2SQL_EMBEDDER_MODEL_PATH env var
+//   - TEXT2SQL_EMBEDDING_TYPE=local (auto-downloads model via Hugot if missing)
 //   - OR TEXT2SQL_EMBEDDING_TYPE=gemini (uses Gemini API)
 //
-// Run with: TEXT2SQL_EMBEDDING_TYPE=local TEXT2SQL_EMBEDDER_MODEL_PATH=models/multilingual-e5-small go test -v -run TestChromemStoreQueryWithLog ./internal/retrieval/...
+// Run with: TEXT2SQL_EMBEDDING_TYPE=local go test -v -run TestChromemStoreQueryWithLog ./internal/retrieval/...
 func TestChromemStoreQueryWithLog(t *testing.T) {
 	path := testLocalIndexPath()
 	store, err := LoadChromemStoreFile(path)
@@ -192,14 +192,7 @@ func TestChromemStoreQueryWithLog(t *testing.T) {
 	var embedder Embedder
 
 	if embeddingType == "local" {
-		modelPath := os.Getenv("TEXT2SQL_EMBEDDER_MODEL_PATH")
-		if modelPath == "" {
-			t.Skip("skipping: TEXT2SQL_EMBEDDING_TYPE=local but TEXT2SQL_EMBEDDER_MODEL_PATH not set")
-		}
-		if !filepath.IsAbs(modelPath) {
-			modelPath = filepath.Join(projectRoot(), modelPath)
-		}
-		embedder, err = NewLocalEmbedder(LocalEmbedderConfig{ModelPath: modelPath})
+		embedder, err = NewLocalEmbedder(LocalEmbedderConfig{})
 	} else {
 		// Default to Gemini embedder
 		embedder, err = NewGeminiEmbedder("")
@@ -293,7 +286,7 @@ func TestSchemaKeyForFormat(t *testing.T) {
 // TestPaperIndexRoundTrip loads the rebuilt chromem.index (paper-aligned
 // few-shot data) and verifies that querying it yields examples whose
 // Schemas map carries all three pre-rendered representation strings.
-// Requires TEXT2SQL_EMBEDDING_TYPE=local and TEXT2SQL_EMBEDDER_MODEL_PATH,
+// Requires TEXT2SQL_EMBEDDING_TYPE=local (auto-downloads model via Hugot if missing)
 // or TEXT2SQL_EMBEDDING_TYPE=gemini (uses Gemini API).
 func TestPaperIndexRoundTrip(t *testing.T) {
 	path := testLocalIndexPath()
@@ -308,14 +301,7 @@ func TestPaperIndexRoundTrip(t *testing.T) {
 	var embedder Embedder
 
 	if embeddingType == "local" {
-		modelPath := os.Getenv("TEXT2SQL_EMBEDDER_MODEL_PATH")
-		if modelPath == "" {
-			t.Skip("skipping: TEXT2SQL_EMBEDDING_TYPE=local but TEXT2SQL_EMBEDDER_MODEL_PATH not set")
-		}
-		if !filepath.IsAbs(modelPath) {
-			modelPath = filepath.Join(projectRoot(), modelPath)
-		}
-		embedder, err = NewLocalEmbedder(LocalEmbedderConfig{ModelPath: modelPath})
+		embedder, err = NewLocalEmbedder(LocalEmbedderConfig{})
 	} else {
 		// Default to Gemini embedder
 		embedder, err = NewGeminiEmbedder("")

@@ -60,7 +60,6 @@ Set `TEXT2SQL_EMBEDDING_TYPE=gemini` (or `local`) to enable few-shot retrieval.
 | `TEXT2SQL_DB_URI` | Database URI for CLI |
 | `TEXT2SQL_DIALECT` | SQL dialect: `sqlite`, `mysql`, `postgres` |
 | `TEXT2SQL_EMBEDDING_TYPE` | Embedder type: `local` (ONNX) or `gemini` (Google API, default) |
-| `TEXT2SQL_EMBEDDER_MODEL_PATH` | Path to local ONNX embedder model (e.g., `models/multilingual-e5-small`) |
 | `OPENAI_API_KEY` | OpenAI / OpenRouter API key |
 | `ANTHROPIC_API_KEY` | Anthropic API key |
 | `GOOGLE_API_KEY` | Google API key |
@@ -139,7 +138,6 @@ The few-shot corpus (`fewshot_data/fewshot_examples.json`, ~7k multi-table BIRD-
 
    # Local ONNX-embedded index (1024-dim)
    TEXT2SQL_EMBEDDING_TYPE=local \
-   TEXT2SQL_EMBEDDER_MODEL_PATH=models/multilingual-e5-small \
    go run scripts/build_fewshot_index.go
    ```
 

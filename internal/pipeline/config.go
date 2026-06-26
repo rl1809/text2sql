@@ -216,7 +216,7 @@ func DefaultConfig(llmClient llm.Client) Config {
 
 // NewEmbedderFromEnv creates an Embedder from environment variables:
 //   - TEXT2SQL_EMBEDDING_TYPE: "local" or "gemini" (default: "gemini")
-//   - TEXT2SQL_EMBEDDER_MODEL_PATH: model path for local embedder (default: "models/multilingual-e5-small")
+// The local embedder uses "models/multilingual-e5-small" (auto-downloaded by Hugot if missing).
 func NewEmbedderFromEnv() (retrieval.Embedder, error) {
 	embeddingType := os.Getenv("TEXT2SQL_EMBEDDING_TYPE")
 	if embeddingType == "" {
@@ -225,10 +225,7 @@ func NewEmbedderFromEnv() (retrieval.Embedder, error) {
 
 	switch embeddingType {
 	case EmbeddingTypeLocal:
-		modelPath := os.Getenv("TEXT2SQL_EMBEDDER_MODEL_PATH")
-		return retrieval.NewLocalEmbedder(retrieval.LocalEmbedderConfig{
-			ModelPath: modelPath,
-		})
+		return retrieval.NewLocalEmbedder(retrieval.LocalEmbedderConfig{})
 	case EmbeddingTypeGemini:
 		return retrieval.NewGeminiEmbedder("")
 	default:

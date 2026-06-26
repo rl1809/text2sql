@@ -40,10 +40,7 @@ type LocalEmbedderConfig struct {
 // NewLocalEmbedder creates a LocalEmbedder using the GoMLX backend (pure Go, no CGO required).
 // If the model path doesn't exist, Hugot will automatically download the model from Hugging Face.
 func NewLocalEmbedder(cfg LocalEmbedderConfig) (*LocalEmbedder, error) {
-	modelPath := cfg.ModelPath
-	if modelPath == "" {
-		modelPath = DefaultModelPath
-	}
+	modelPath := resolveModelPath(cfg.ModelPath)
 
 	ctx := context.Background()
 	if err := EnsureModel(ctx, modelPath); err != nil {

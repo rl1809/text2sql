@@ -10,8 +10,7 @@ import (
 )
 
 const (
-	// GeminiEmbeddingModel is the default model used for Gemini embeddings.
-	// text-embedding-004 was deprecated on Jan 14, 2026.
+	// GeminiEmbeddingModel is the model used for Gemini embeddings.
 	// Use gemini-embedding-001 instead.
 	GeminiEmbeddingModel = "gemini-embedding-001"
 )
@@ -32,16 +31,11 @@ func NewGeminiEmbedder(apiKey string) (*GeminiEmbedder, error) {
 		return nil, ErrNoAPIKey
 	}
 
-	model := os.Getenv("TEXT2SQL_EMBEDDING_MODEL")
-	if model == "" {
-		model = GeminiEmbeddingModel
-	}
-
-	embedder := google.Embedding(model, google.WithAPIKey(apiKey))
+	embedder := google.Embedding(GeminiEmbeddingModel, google.WithAPIKey(apiKey))
 
 	return &GeminiEmbedder{
 		embedder:     embedder,
-		model:        model,
+		model:        GeminiEmbeddingModel,
 		embeddingDim: 768, // gemini-embedding-001 with output_dimensionality=768
 	}, nil
 }

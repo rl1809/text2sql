@@ -32,14 +32,7 @@ func TestFewShotPromptUsesCorrectSchemaFormat(t *testing.T) {
 	var err error
 
 	if embeddingType == "local" {
-		modelPath := os.Getenv("TEXT2SQL_EMBEDDER_MODEL_PATH")
-		if modelPath == "" {
-			t.Skip("skipping: TEXT2SQL_EMBEDDING_TYPE=local but TEXT2SQL_EMBEDDER_MODEL_PATH not set")
-		}
-		if !filepath.IsAbs(modelPath) {
-			modelPath = filepath.Join(projectRoot(t), modelPath)
-		}
-		embedder, err = retrieval.NewLocalEmbedder(retrieval.LocalEmbedderConfig{ModelPath: modelPath})
+		embedder, err = retrieval.NewLocalEmbedder(retrieval.LocalEmbedderConfig{})
 	} else {
 		// Default to Gemini embedder
 		embedder, err = retrieval.NewGeminiEmbedder("")

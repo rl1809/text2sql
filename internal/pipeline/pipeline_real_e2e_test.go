@@ -356,7 +356,7 @@ func TestPipeline_RealE2E_TextToSQL_Introspection(t *testing.T) {
 
 func TestPipeline_RealE2E_WithRetrieval(t *testing.T) {
 	// End-to-end test: verify that the retriever loads and returns few-shot examples.
-	// This requires TEXT2SQL_EMBEDDING_TYPE=local and TEXT2SQL_EMBEDDER_MODEL_PATH
+	// Requires TEXT2SQL_EMBEDDING_TYPE=local (auto-downloads model via Hugot if missing)
 	// OR TEXT2SQL_EMBEDDING_TYPE=gemini (uses Gemini API by default).
 
 	embeddingType := os.Getenv("TEXT2SQL_EMBEDDING_TYPE")
@@ -364,13 +364,7 @@ func TestPipeline_RealE2E_WithRetrieval(t *testing.T) {
 	var err error
 
 	if embeddingType == "local" {
-		modelPath := os.Getenv("TEXT2SQL_EMBEDDER_MODEL_PATH")
-		if modelPath == "" {
-			t.Skip("TEXT2SQL_EMBEDDING_TYPE=local but TEXT2SQL_EMBEDDER_MODEL_PATH not set — skipping retrieval test")
-		}
-		embedder, err = retrieval.NewLocalEmbedder(retrieval.LocalEmbedderConfig{
-			ModelPath: modelPath,
-		})
+		embedder, err = retrieval.NewLocalEmbedder(retrieval.LocalEmbedderConfig{})
 	} else {
 		// Default to Gemini embedder
 		embedder, err = retrieval.NewGeminiEmbedder("")
@@ -430,13 +424,7 @@ func TestPipeline_RealE2E_WithRetrieval_Aggregation(t *testing.T) {
 	var err error
 
 	if embeddingType == "local" {
-		modelPath := os.Getenv("TEXT2SQL_EMBEDDER_MODEL_PATH")
-		if modelPath == "" {
-			t.Skip("TEXT2SQL_EMBEDDING_TYPE=local but TEXT2SQL_EMBEDDER_MODEL_PATH not set — skipping retrieval test")
-		}
-		embedder, err = retrieval.NewLocalEmbedder(retrieval.LocalEmbedderConfig{
-			ModelPath: modelPath,
-		})
+		embedder, err = retrieval.NewLocalEmbedder(retrieval.LocalEmbedderConfig{})
 	} else {
 		// Default to Gemini embedder
 		embedder, err = retrieval.NewGeminiEmbedder("")
