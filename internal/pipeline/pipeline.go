@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"fmt"
 	"log/slog"
-	"strings"
 	"sync"
 	"time"
 
@@ -218,25 +217,6 @@ func (p *Pipeline) GenerateWithEvidence(ctx context.Context, question string, s 
 
 // stage emits a structured log entry when a logger is configured.
 func (p *Pipeline) stage(name string, level logging.Level, args ...any) {
-	// Build the legacy logger message from key-value pairs
-	if p.cfg.Logger != nil {
-		// Build a format string and args for the legacy logger
-		var format strings.Builder
-		format.WriteString("[")
-		format.WriteString(name)
-		format.WriteString("] ")
-		logArgs := make([]any, 0, len(args))
-		for i := 0; i+1 < len(args); i += 2 {
-			if i > 0 {
-				format.WriteString(", ")
-			}
-			format.WriteString(fmt.Sprintf("%v=", args[i]))
-			format.WriteString("%v")
-			logArgs = append(logArgs, args[i+1])
-		}
-		p.cfg.Logger(format.String(), logArgs...)
-	}
-
 	if p.cfg.StructuredLogger == nil {
 		return
 	}
@@ -247,13 +227,6 @@ func (p *Pipeline) stage(name string, level logging.Level, args ...any) {
 	}
 	lg := p.cfg.StructuredLogger.Logger()
 	lg.LogAttrs(nil, level, "", attrs...)
-}
-
-// logf is a nil-safe legacy logger invocation for backwards compatibility.
-func (p *Pipeline) logf(format string, args ...any) {
-	if p.cfg.Logger != nil {
-		p.cfg.Logger(format, args...)
-	}
 }
 
 func truncate(s string, max int) string {

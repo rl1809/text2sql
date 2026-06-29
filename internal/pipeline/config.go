@@ -110,10 +110,6 @@ type Config struct {
 	ContextTimeout time.Duration
 	// IntrospectOptions controls database introspection. If nil, DefaultIntrospectOptions() is used.
 	IntrospectOptions *schema.IntrospectOptions
-	// Logger is an optional callback invoked at each pipeline stage boundary.
-	// Deprecated: use StructuredLogger instead for structured logging with
-	// log levels, caller info, and JSON output.
-	Logger func(format string, args ...any)
 	// StructuredLogger is an optional structured logger backed by slog/phuslu/log.
 	// When set, the pipeline emits JSON-structured log entries at stage
 	// boundaries with key fields (stage, question, duration, model, etc.).
@@ -177,7 +173,7 @@ type SelectorConfig struct {
 	ForceLLMSelectWhenVotes int
 	// NumCandidates is the number of schema/filter combos to use for candidate generation.
 	// Lower values reduce cost at the expense of diversity. Valid range: 1-5.
-	// If 0, defaults to 3.
+	// If 0, defaults to 5.
 	NumCandidates int
 }
 
@@ -209,7 +205,7 @@ func DefaultConfig(llmClient llm.Client) Config {
 		SelectorConfig: SelectorConfig{
 			MaxPairwiseResultRows:  10,
 			MaxPairwiseResultChars: 5000,
-			NumCandidates:          3,
+			NumCandidates:          5,
 		},
 	}
 }

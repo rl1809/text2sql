@@ -48,7 +48,10 @@ func WithDialect(dialect string) Option {
 // WithRewriteRetries sets the maximum rewrite retry attempts per candidate.
 // The paper default is 3; pass 0 to disable retries.
 func WithRewriteRetries(n int) Option {
-	return func(c *config) { c.rewriteRetries = n }
+	return func(c *config) {
+		c.rewriteRetries = n
+		c.rewriteRetriesSet = true
+	}
 }
 
 // WithRewriteConfig provides the full rewrite configuration.
@@ -68,24 +71,11 @@ func WithIntrospectOptions(opts schema.IntrospectOptions) Option {
 	return func(c *config) { c.introspectOpts = opts }
 }
 
-// WithLogger sets a stage-level logger invoked by the pipeline at each
-// step boundary. Format and args follow fmt.Sprintf semantics.
-// Pass nil to disable logging.
-func WithLogger(fn func(string, ...any)) Option {
-	return func(c *config) { c.logger = fn }
-}
-
 // WithStructuredLogger sets a structured logger (slog-backed via phuslu/log)
 // for JSON-structured stage logs with key fields and timing.
 // StructuredLogger is nil by default (zero-overhead when not configured).
 func WithStructuredLogger(lg *logging.Logger) Option {
 	return func(c *config) { c.structuredLogger = lg }
-}
-
-// WithEmbedder enables few-shot retrieval using a local ONNX embedder.
-// Deprecated: Use WithEmbeddingType instead.
-func WithEmbedder(cfg pipeline.LocalEmbedderConfig) Option {
-	return func(c *config) { c.embedder = cfg }
 }
 
 // WithEmbeddingType sets the embedding type for few-shot retrieval.
@@ -95,10 +85,22 @@ func WithEmbeddingType(embeddingType string) Option {
 	return func(c *config) { c.embeddingType = embeddingType }
 }
 
-// WithSelectorConfig tunes the candidate selector's pairwise thresholds
-// and vote-counting behaviour.
-func WithSelectorConfig(cfg pipeline.SelectorConfig) Option {
-	return func(c *config) { c.selectorConfig = cfg }
+// Preset defines a configuration preset for the pipeline.
+type Preset string
+
+const (
+	// PresetFast uses 1 schema-linker and 1 candidate for fast, low-cost queries.
+	PresetFast Preset = "fast"
+	// PresetBalanced uses 2 schema-linkers and 3 candidates (good quality/cost balance).
+	PresetBalanced Preset = "balanced"
+	// PresetQuality uses the full paper setup: 3 schema-linkers and 5 candidates.
+	PresetQuality Preset = "quality"
+)
+
+// WithPreset applies a configuration preset. This is a convenience method that
+// sets both schema-link and candidate configs. Mutually exclusive with custom configs.
+func WithPreset(p Preset) Option {
+	return func(c *config) { c.preset = p }
 }
 
 // WithProviderKey sets an API key for a specific provider, overriding
@@ -111,18 +113,6 @@ func WithProviderKey(provider, apiKey string) Option {
 		}
 		c.providerKeys[provider] = apiKey
 	}
-}
-
-// WithCandidateConfigs overrides the 5-candidate pipeline setup.
-// Use this to customise the representation formats, filtering levels,
-// or per-candidate model choices.
-func WithCandidateConfigs(configs []pipeline.CandidateConfig) Option {
-	return func(c *config) { c.candidateConfigs = configs }
-}
-
-// WithSchemaLinkConfigs overrides the 3-linker setup.
-func WithSchemaLinkConfigs(configs []pipeline.SchemaLinkConfig) Option {
-	return func(c *config) { c.schemaLinkConfigs = configs }
 }
 
 // Text2SQL is the main entry point for the N-rep text-to-SQL library.
@@ -151,9 +141,25 @@ func New(db *sql.DB, dialect, provider, apiKey, model string, opts ...Option) (*
 		provider:         provider,
 		apiKey:           apiKey,
 		model:            model,
-		rewriteRetries:   3,
-		defaultFewShot:   3,
 	}
+	// Get preset defaults first
+	presetCfg := configsForPreset(cfg.preset, provider, model)
+	// Apply preset defaults only if user did not explicitly set them
+	if !cfg.rewriteRetriesSet {
+		if presetCfg.rewriteRetries > 0 {
+			cfg.rewriteRetries = presetCfg.rewriteRetries
+		} else {
+			cfg.rewriteRetries = 3
+		}
+	}
+	if !cfg.defaultFewShotSet {
+		if presetCfg.defaultFewShot > 0 {
+			cfg.defaultFewShot = presetCfg.defaultFewShot
+		} else {
+			cfg.defaultFewShot = 3
+		}
+	}
+
 	for _, opt := range opts {
 		opt(cfg)
 	}
@@ -189,29 +195,13 @@ func New(db *sql.DB, dialect, provider, apiKey, model string, opts ...Option) (*
 
 	var retriever pipeline.RetrievalRetriever
 
-	// Auto-enable embedder + retriever from env vars if not explicitly disabled
-	embedderEnabled := cfg.embedder.Enabled
-	envEmbeddingType := os.Getenv("TEXT2SQL_EMBEDDING_TYPE")
-	if envEmbeddingType != "" && !embedderEnabled {
-		embedderEnabled = true
-	}
-
-	if embedderEnabled || cfg.embeddingType != "" {
+	if cfg.embeddingType != "" {
 		embedder, err := pipeline.NewEmbedderFromEnv()
 		if err != nil {
 			return nil, fmt.Errorf("create embedder: %w", err)
 		}
 
-		// Determine index path based on embedding type
-		embeddingType := cfg.embeddingType
-		if embeddingType == "" {
-			embeddingType = envEmbeddingType
-		}
-		if embeddingType == "" {
-			embeddingType = pipeline.EmbeddingTypeGemini
-		}
-
-		storePath := retrieval.IndexPathForType(embeddingType)
+		storePath := retrieval.IndexPathForType(cfg.embeddingType)
 		store, err := retrieval.LoadChromemStore(storePath)
 		if err != nil {
 			return nil, fmt.Errorf("load chromem store from %s: %w", storePath, err)
@@ -219,14 +209,8 @@ func New(db *sql.DB, dialect, provider, apiKey, model string, opts ...Option) (*
 		retriever = store.AsRetriever(embedder)
 	}
 
-	schemaLinkConfigs := cfg.schemaLinkConfigs
-	if schemaLinkConfigs == nil {
-		schemaLinkConfigs = defaultSchemaLinkConfigs()
-	}
-	candidateConfigs := cfg.candidateConfigs
-	if candidateConfigs == nil {
-		candidateConfigs = defaultCandidateConfigs()
-	}
+	schemaLinkConfigs := presetCfg.schemaLinkConfigs
+	candidateConfigs := presetCfg.candidateConfigs
 
 	pipeCfg := pipeline.Config{
 		SchemaLinkCandidates: schemaLinkConfigs,
@@ -241,9 +225,8 @@ func New(db *sql.DB, dialect, provider, apiKey, model string, opts ...Option) (*
 		Rewrite:               cfg.rewrite,
 		ContextTimeout:        cfg.contextTimeout,
 		IntrospectOptions:    introspectOpts(cfg.introspectOpts),
-		SelectorConfig:        cfg.selectorConfig,
+		SelectorConfig:        pipeline.SelectorConfig{},
 		SelectorModel:         selModel,
-		Logger:                cfg.logger,
 		StructuredLogger:       cfg.structuredLogger,
 		APIKey:                apiKey,
 		PerProviderAPIKeys:    cfg.providerKeys,
@@ -307,23 +290,60 @@ func defaultModel(provider string) string {
 	}
 }
 
-// defaultSchemaLinkConfigs returns the paper's 3-linker setup (all Gemini 3.5-flash).
-func defaultSchemaLinkConfigs() []pipeline.SchemaLinkConfig {
-	return []pipeline.SchemaLinkConfig{
-		{Format: representation.DDL, Provider: "gemini", Model: "gemini-3.5-flash"},
-		{Format: representation.MACSchema, Provider: "gemini", Model: "gemini-3.5-flash"},
-		{Format: representation.MSchema, Provider: "gemini", Model: "gemini-3.5-flash"},
-	}
+// presetConfig holds preset-specific pipeline and generation parameters.
+type presetConfig struct {
+	schemaLinkConfigs  []pipeline.SchemaLinkConfig
+	candidateConfigs   []pipeline.CandidateConfig
+	rewriteRetries     int
+	defaultFewShot     int
 }
 
-// defaultCandidateConfigs returns the paper's 5-candidate setup (all Gemini 3.5-flash).
-func defaultCandidateConfigs() []pipeline.CandidateConfig {
-	return []pipeline.CandidateConfig{
-		{Format: representation.MACSchema, Filtering: linking.None, Provider: "gemini", Model: "gemini-3.5-flash"},
-		{Format: representation.MACSchema, Filtering: linking.Full, Provider: "gemini", Model: "gemini-3.5-flash"},
-		{Format: representation.MSchema, Filtering: linking.TableOnly, Provider: "gemini", Model: "gemini-3.5-flash"},
-		{Format: representation.MSchema, Filtering: linking.Full, Provider: "gemini", Model: "gemini-3.5-flash"},
-		{Format: representation.DDL, Filtering: linking.Full, Provider: "gemini", Model: "gemini-3.5-flash"},
+// configsForPreset returns schema link and candidate configs based on the preset.
+// Uses the provided provider and model instead of hardcoded defaults.
+func configsForPreset(p Preset, provider, model string) presetConfig {
+	switch p {
+	case PresetFast:
+		return presetConfig{
+			schemaLinkConfigs: []pipeline.SchemaLinkConfig{
+				{Format: representation.MACSchema, Provider: provider, Model: model},
+			},
+			candidateConfigs: []pipeline.CandidateConfig{
+				{Format: representation.MACSchema, Filtering: linking.Full, Provider: provider, Model: model},
+			},
+			rewriteRetries: 0,
+			defaultFewShot: 0,
+		}
+	case PresetBalanced:
+		return presetConfig{
+			schemaLinkConfigs: []pipeline.SchemaLinkConfig{
+				{Format: representation.MACSchema, Provider: provider, Model: model},
+				{Format: representation.MSchema, Provider: provider, Model: model},
+			},
+			candidateConfigs: []pipeline.CandidateConfig{
+				{Format: representation.MACSchema, Filtering: linking.None, Provider: provider, Model: model},
+				{Format: representation.MSchema, Filtering: linking.Full, Provider: provider, Model: model},
+				{Format: representation.DDL, Filtering: linking.Full, Provider: provider, Model: model},
+			},
+			rewriteRetries: 2,
+			defaultFewShot: 2,
+		}
+	default: // PresetQuality or empty
+		return presetConfig{
+			schemaLinkConfigs: []pipeline.SchemaLinkConfig{
+				{Format: representation.DDL, Provider: provider, Model: model},
+				{Format: representation.MACSchema, Provider: provider, Model: model},
+				{Format: representation.MSchema, Provider: provider, Model: model},
+			},
+			candidateConfigs: []pipeline.CandidateConfig{
+				{Format: representation.MACSchema, Filtering: linking.None, Provider: provider, Model: model},
+				{Format: representation.MACSchema, Filtering: linking.Full, Provider: provider, Model: model},
+				{Format: representation.MSchema, Filtering: linking.TableOnly, Provider: provider, Model: model},
+				{Format: representation.MSchema, Filtering: linking.Full, Provider: provider, Model: model},
+				{Format: representation.DDL, Filtering: linking.Full, Provider: provider, Model: model},
+			},
+			rewriteRetries: 3,
+			defaultFewShot: 3,
+		}
 	}
 }
 
@@ -383,19 +403,18 @@ type config struct {
 	selectorProvider string
 	selectorModel    string
 	baseURL          string
-	embedder         pipeline.LocalEmbedderConfig
 	embeddingType    string
-	selectorConfig   pipeline.SelectorConfig
 	rewriteRetries   int
 	rewrite          *generation.RewriteConfig
 	contextTimeout   time.Duration
 	introspectOpts   schema.IntrospectOptions
-	logger           func(string, ...any)
 	structuredLogger *logging.Logger
 	defaultFewShot   int
 	providerKeys     map[string]string
-	candidateConfigs []pipeline.CandidateConfig
-	schemaLinkConfigs []pipeline.SchemaLinkConfig
+	preset          Preset
+	// Flags to track if user explicitly set these values
+	rewriteRetriesSet   bool
+	defaultFewShotSet   bool
 }
 
 type dbWrapper struct {

@@ -27,11 +27,7 @@ import (
 	"github.com/rl1809/text2sql"
 	"github.com/rl1809/text2sql/examples/internal/testschema"
 	"github.com/rl1809/text2sql/internal/generation"
-	"github.com/rl1809/text2sql/internal/linking"
-	"github.com/rl1809/text2sql/internal/llm"
-	"github.com/rl1809/text2sql/internal/pipeline"
-	"github.com/rl1809/text2sql/internal/representation"
-	"github.com/rl1809/text2sql/internal/schema"
+	"github.com/rl1809/text2sql/internal/logging"
 )
 
 func main() {
@@ -60,9 +56,6 @@ func main() {
 	// ── 3. Câu hỏi tiếng Việt — chỉ MỘT câu ─────────────────────────────────
 	question := "Liệt kê tên người dùng và tổng tiền đơn hàng, sắp xếp theo tổng tiền giảm dần."
 
-	// ── 4. Logger callback — đây là phần "in đầy đủ log" ─────────────────────
-	logger := stageLogger()
-
 	fmt.Printf("\n════════════════════════════════════════════════════════════════\n")
 	fmt.Printf("Câu hỏi: %s\n", question)
 	fmt.Printf("Model:   %s\n", model)
@@ -74,13 +67,20 @@ func main() {
 	var sqlStr string
 
 	if fast {
-		// Mode nhanh: 1 schema-link + 1 candidate, thuần Gemini, không đụng
-		// tới OpenAI. Dùng để debug tiết kiệm quota.
-		sqlStr, err = runFastGemini(db, apiKey, model, question, logger)
+		// Mode nhanh: dùng PresetFast thay vì raw config
+		t2s, ierr := text2sql.New(db, "sqlite", "gemini", apiKey, model,
+			text2sql.WithPreset(text2sql.PresetFast),
+			text2sql.WithRewriteRetries(0),
+		)
+		if ierr != nil {
+			log.Fatalf("tao text2sql: %v", ierr)
+		}
+		sqlStr, err = t2s.TextToSQL(context.Background(), question)
 	} else {
-		// Mode mặc định: dùng public API text2sql.New (3 schema-link + 5 candidate
-		// = 8 LLM calls). Cần cả GOOGLE_API_KEY và OPENAI_API_KEY nếu muốn đủ.
-		t2s, ierr := text2sql.New(db, "sqlite", "gemini", apiKey, model, text2sql.WithLogger(logger))
+		// Mode mặc định: dùng PresetQuality (3 schema-link + 5 candidate)
+		t2s, ierr := text2sql.New(db, "sqlite", "gemini", apiKey, model,
+			text2sql.WithStructuredLogger(createStructuredLogger()),
+		)
 		if ierr != nil {
 			log.Fatalf("tao text2sql: %v", ierr)
 		}
@@ -129,44 +129,9 @@ func main() {
 	fmt.Printf("════════════════════════════════════════════════════════════════\n")
 }
 
-// runFastGemini builds a pipeline with a single Gemini schema-link + single
-// Gemini candidate. Much faster than the default 8-LLM-call setup; works
-// with only GOOGLE_API_KEY.
-func runFastGemini(db *sql.DB, apiKey, model, question string, logger func(string, ...any)) (string, error) {
-	inner, err := llm.NewClient("gemini", apiKey, model, "")
-	if err != nil {
-		return "", fmt.Errorf("tao LLM client: %w", err)
-	}
-	client := newTracedClient(inner, "gemini")
-
-	fewShot, err := loadFewShotExamples("fewshot_data/fewshot_examples.json", 3)
-	if err != nil {
-		log.Printf("canh bao: khong load duoc few-shot (%v) — pipeline se chay khong co vi du", err)
-	}
-
-	pipe := pipeline.NewPipeline(pipeline.Config{
-		SchemaLinkCandidates: []pipeline.SchemaLinkConfig{
-			{Format: representation.MACSchema, Provider: "gemini", Model: model},
-		},
-		CandidateConfigs: []pipeline.CandidateConfig{
-			{Format: representation.MACSchema, Filtering: linking.Full, Provider: "gemini", Model: model},
-		},
-		LLM:                 client,
-		SelectorLLM:         client,
-		Dialect:             "sqlite",
-		SelectorModel:       model,
-		DefaultFewShotCount: 3,
-		RewriteMaxRetries:   0,
-		Logger:              logger,
-		FewShotExamples:     fewShot,
-	})
-
-	// DialectDB is re-exported from the public text2sql package.
-	wrapper := &dbWrapper{db: db, dialect: "sqlite"}
-	opts := schema.DefaultIntrospectOptions()
-
-	sqlStr, _, err := pipe.TextToSQL(context.Background(), question, wrapper, opts)
-	return sqlStr, err
+// createStructuredLogger returns a structured logger that prints pipeline stages.
+func createStructuredLogger() *logging.Logger {
+	return logging.New(logging.LevelInfo)
 }
 
 // loadFewShotExamples reads the first n examples from the paper-aligned few-shot
@@ -217,20 +182,9 @@ func loadFewShotExamples(path string, n int) ([]generation.Example, error) {
 
 func modeLabel(fast bool) string {
 	if fast {
-		return "TEXT2SQL_FAST=1 (1 schema-link + 1 candidate, thuần Gemini)"
+		return "PresetFast (1 schema-link + 1 candidate, thuần Gemini)"
 	}
-	return "mặc định (3 schema-link + 5 candidate, mix Gemini + OpenAI)"
-}
-
-// stageLogger returns a logger function that pretty-prints each pipeline
-// stage with elapsed timestamps.
-func stageLogger() func(string, ...any) {
-	start := time.Now()
-	return func(format string, args ...any) {
-		ts := time.Since(start).Round(10 * time.Millisecond)
-		line := fmt.Sprintf(format, args...)
-		fmt.Printf("  [%8s] %s\n", ts, line)
-	}
+	return "PresetQuality (mặc định: 3 schema-link + 5 candidate)"
 }
 
 // dbWrapper implements text2sql.DialectDB locally (re-exported from pipeline).
